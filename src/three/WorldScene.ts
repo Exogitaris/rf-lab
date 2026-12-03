@@ -81,7 +81,14 @@ export class WorldScene {
   private vegKey = '';
   private dyn = new THREE.Group(); // vše, co se přestaví při každé změně
   private packets: Packet[] = [];
-  private lastSpawn = 0;
+  // pakety podle nastaveného intervalu vysílání (simulovaný čas lze zrychlit)
+  private timeScale = 1;
+  private prevT = 0;
+  private simT = 0;
+  private nextSpawn = 0.3; // první zprávu pošleme hned po otevření
+  private lastSpawnSim = -1e9;
+  private countdownEl: HTMLElement | null = null;
+  private countdownText = '';
   private jamRings: THREE.Mesh[] = [];
   private state: SceneState | null = null;
   private S = 1; // jednotek na km
@@ -138,6 +145,11 @@ export class WorldScene {
     this.ro.observe(container);
     this.resize();
     this.loop();
+  }
+
+  /** Zrychlení simulovaného času (1 = skutečný čas). */
+  setTimeScale(k: number) {
+    this.timeScale = Math.max(0.1, k);
   }
 
   resetCamera() {
@@ -230,6 +242,7 @@ export class WorldScene {
   update(st: SceneState) {
     this.state = st;
     const { p } = st;
+    if (this.nextSpawn - this.simT > p.intervalS) this.nextSpawn = this.simT + p.intervalS;
     this.S = (WORLD * 0.55) / p.distKm; // trasa TX–RX má vždy ~60 jednotek
     this.buildTerrain();
     const vk = `${p.env}|${p.distKm}|${p.obstacleOn}|${p.obstacleType}|${p.obstaclePos}|${p.obstacleH}`;
@@ -423,6 +436,11 @@ export class WorldScene {
     const lt = label(`<b>TX</b> vysílač<br><span>${p.txDbm} dBm · ${ANTENNAS[p.txAnt].short}</span>`, 'tx');
     lt.position.copy(tx).add(new THREE.Vector3(0, 7, 0));
     this.dyn.add(lt);
+    const cd = label('', 'info countdown');
+    cd.position.copy(tx).add(new THREE.Vector3(0, 11.5, 0));
+    this.countdownEl = cd.element as HTMLElement;
+    this.countdownText = '';
+    this.dyn.add(cd);
     const lr = label(`<b>RX</b> přijímač<br><span>${fmtNum(L.rssiDbm, 1)} dBm · ${ANTENNAS[p.rxAnt].short}</span>`, 'rx');
     lr.position.copy(rx).add(new THREE.Vector3(0, 7, 0));
     this.dyn.add(lr);
@@ -557,15 +575,21 @@ export class WorldScene {
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const t = this.clock.getElapsedTime();
+    if (!this.prevT) this.prevT = t;
     this.controls.update();
     this.flushMove(); // nejvýš jedna změna polohy za snímek
     if (this.selRing) this.selRing.scale.setScalar(1 + 0.12 * Math.sin(t * 5));
     const st = this.state;
     if (st) {
-      // pakety
-      if (t - this.lastSpawn > 1.0) {
-        this.lastSpawn = t;
-        const fate = st.L.fate;
+      // pakety: jedna kulička = jedna zpráva, posílaná každých p.intervalS sekund (simulovaného času)
+      const dt = Math.min(0.25, t - this.prevT);
+      const interval = Math.max(0.5, st.p.intervalS);
+      // zrychlení omezíme, aby kuličky nelétaly častěji než 2× za sekundu
+      this.simT += dt * Math.min(this.timeScale, interval / 0.5);
+      const fate = st.L.fate;
+      if (this.simT >= this.nextSpawn) {
+        this.lastSpawnSim = this.simT;
+        this.nextSpawn = this.simT + interval;
         if (fate !== 'deferred') {
           const lost = fate === 'lost' || (fate === 'edge' && Math.random() > st.L.successProb);
           const color = new THREE.Color(lost ? 0xff4d6a : fate === 'ok' ? 0x39ff9f : 0xffb547);
@@ -573,6 +597,15 @@ export class WorldScene {
           this.scene.add(mesh);
           this.packets.push({ mesh, born: t, dieAt: lost ? 0.35 + Math.random() * 0.5 : 2, color });
         }
+      }
+      if (this.countdownEl) {
+        const sending = this.simT - this.lastSpawnSim < Math.max(st.L.toa.toaS, 0.6 * this.timeScale);
+        const left = Math.max(0, this.nextSpawn - this.simT);
+        const txt = fate === 'deferred' && sending
+          ? '⏸ kanál obsazený – čeká'
+          : sending ? `📡 vysílá zprávu (${Math.round(st.L.toa.toaS * 1000)} ms)`
+          : `další zpráva za ${left >= 10 ? Math.ceil(left) : left.toFixed(1).replace('.', ',')} s`;
+        if (txt !== this.countdownText) { this.countdownText = txt; this.countdownEl.textContent = txt; }
       }
       const travel = 2.2;
       this.packets = this.packets.filter((pk) => {
@@ -598,6 +631,7 @@ export class WorldScene {
         (ring.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - ph);
       }
     }
+    this.prevT = t;
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
   };

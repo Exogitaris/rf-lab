@@ -6,7 +6,7 @@ import { ANTENNAS, fmtNum, type AntennaId } from '../physics/rfMath';
 import { DEFAULT_DEVICES, DEVICE_ORDER, DEVICE_TEMPLATES, makeDevice, patchDevice, type DeviceKind } from '../physics/devices';
 import { WorldScene } from '../three/WorldScene';
 import { EmitterTable, RxCompass, RxSpectrum } from './RxSpectrum';
-import { Card, Select, Slider, Toggle } from './ui';
+import { Card, Seg, Select, Slider, Toggle } from './ui';
 import { Term } from './Term';
 
 const antOptions = (Object.keys(ANTENNAS) as AntennaId[]).map((id) => ({ value: id, label: `${ANTENNAS[id].name} (${ANTENNAS[id].gainDbi > 0 ? '+' : ''}${ANTENNAS[id].gainDbi} dBi)` }));
@@ -20,6 +20,7 @@ export function View3D({ p, L, set }: { p: SimParams; L: LinkResult; set: (patch
   const [showPatterns, setShowPatterns] = useState(true);
   const [showFresnel, setShowFresnel] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<number>(1);
 
   // Mapa pokrytí nezávisí na zařízeních → při jejich přetahování se nepřepočítává.
   const { devices: _devices, ...pNoDev } = p;
@@ -43,6 +44,8 @@ export function View3D({ p, L, set }: { p: SimParams; L: LinkResult; set: (patch
     scene.current = s;
     return () => { s.dispose(); scene.current = null; };
   }, [set]);
+
+  useEffect(() => { scene.current?.setTimeScale(speed); }, [speed]);
 
   const selected = p.devices.find((d) => d.id === selectedId) ?? null;
   useEffect(() => {
@@ -76,6 +79,18 @@ export function View3D({ p, L, set }: { p: SimParams; L: LinkResult; set: (patch
             <Toggle label="Mapa pokrytí (barva terénu)" checked={showCoverage} onChange={setShowCoverage} />
             <Toggle label="Vyzařovací diagramy antén" checked={showPatterns} onChange={setShowPatterns} />
             <Toggle label="Fresnelova zóna" checked={showFresnel} onChange={setShowFresnel} />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
+            <div className="w-56">
+              <Seg<number> label="Rychlost času" value={speed} onChange={setSpeed} options={[
+                { value: 1, label: '1× skutečně' }, { value: 10, label: '10×' }, { value: 60, label: '60×' },
+              ]} />
+            </div>
+            <div className="flex-1 min-w-[220px] text-[11px] text-lab-text/80 leading-snug">
+              Každá kulička je <b>jedna zpráva</b> – vysílač ji posílá každých <b>{fmtNum(p.intervalS, p.intervalS < 10 ? 1 : 0)} s</b> (nastavíš
+              vlevo v části Provoz). <span className="text-lab-sig">Zelená</span> dorazí, <span className="text-lab-warn">oranžová</span> je
+              na hraně, <span className="text-lab-bad">červená</span> cestou zanikne. Odpočet je nad vysílačem.
+            </div>
           </div>
           <div className="text-[11px] text-lab-dim mt-1.5">
             🖱 zařízení <b className="text-lab-text">chyť a táhni</b> po mapě · levé tlačítko jinde = otáčení · kolečko = zoom · pravé = posun

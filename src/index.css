@@ -45,3 +45,4 @@ canvas { display: block; }
 .lbl3d.info { border-color: #5aa9ff; color: #5aa9ff; }
 .lbl3d.em { font-size: 10px; }
 .lbl3d.sel { box-shadow: 0 0 0 1px currentColor, 0 0 12px rgba(255,255,255,0.25); font-weight: 600; color: #e6f1ff; }
+.lbl3d.countdown { font-family: "JetBrains Mono", monospace; font-size: 10px; white-space: nowrap; }
