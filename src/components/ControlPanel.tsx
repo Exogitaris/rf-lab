@@ -63,8 +63,8 @@ export function ControlPanel({ p, L, set, expert }: Props) {
         <Select<EnvId> label="Prostředí" value={p.env} onChange={(v) => set({ env: v })}
           options={(Object.keys(ENVIRONMENTS) as EnvId[]).map((id) => ({ value: id, label: ENVIRONMENTS[id].name }))} />
         <div className="grid grid-cols-2 gap-3">
-          <Slider label="Výška antény TX" value={p.hTx} min={1} max={50} step={0.5} onChange={(v) => set({ hTx: v })} display={`${fmtNum(p.hTx, 1)} m`} />
-          <Slider label="Výška antény RX" value={p.hRx} min={1} max={50} step={0.5} onChange={(v) => set({ hRx: v })} display={`${fmtNum(p.hRx, 1)} m`} />
+          <Slider label="Výška antény TX" value={p.hTx} min={0.3} max={50} step={0.1} log onChange={(v) => set({ hTx: +v.toFixed(1) })} display={`${fmtNum(p.hTx, 1)} m`} />
+          <Slider label="Výška antény RX" value={p.hRx} min={0.3} max={50} step={0.1} log onChange={(v) => set({ hRx: +v.toFixed(1) })} display={`${fmtNum(p.hRx, 1)} m`} />
         </div>
         <Toggle label="Překážka na trase (kopec / les)" checked={p.obstacleOn} onChange={(v) => set({ obstacleOn: v })} color="warn" />
         {p.obstacleOn && (

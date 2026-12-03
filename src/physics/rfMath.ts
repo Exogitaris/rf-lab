@@ -64,9 +64,23 @@ export const fresnelNu = (hAboveLosM: number, r1M: number): number =>
  * Model odrazu od rovinné země (2-paprskový). Vrací dodatečnou ztrátu oproti FSPL
  * za bodem zlomu d_c = 4π·h1·h2/λ (ztráta tam roste 40 dB/dekádu místo 20).
  */
-export function planeEarthExcessDb(dKm: number, fMHz: number, h1: number, h2: number): number {
+/**
+ * Minimální efektivní výška antény nad zemí (Bullington, svislá polarizace, průměrná půda εr = 15, σ = 5 mS/m).
+ * Těsně u země přebírá roli povrchová vlna, takže anténa „se chová“, jako by byla aspoň v této výšce.
+ * 169 MHz ≈ 1,1 m, 868 MHz ≈ 0,22 m – proto dlouhé vlny u nízkých antén (pes, člověk) ztrácejí méně.
+ */
+export function minEffectiveHeightM(fMHz: number): number {
+  const lambda = wavelengthM(fMHz);
+  const er = 15, sigma = 0.005;
+  return (lambda / (2 * Math.PI)) * Math.pow((er + 1) ** 2 + (60 * sigma * lambda) ** 2, 0.25);
+}
+
+export function planeEarthExcessDb(dKm: number, fMHz: number, h1Raw: number, h2Raw: number): number {
   const dM = Math.max(dKm * 1000, 1);
   const lambda = wavelengthM(fMHz);
+  const h0 = minEffectiveHeightM(fMHz);
+  const h1 = Math.hypot(Math.max(h1Raw, 0.05), h0);
+  const h2 = Math.hypot(Math.max(h2Raw, 0.05), h0);
   const breakpoint = (4 * Math.PI * h1 * h2) / lambda;
   if (dM <= breakpoint) return 0;
   const pe = 40 * Math.log10(dM) - 20 * Math.log10(h1) - 20 * Math.log10(h2);

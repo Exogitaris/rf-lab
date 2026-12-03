@@ -111,7 +111,7 @@ export function signalAt(p: SimParams, sensitivityDbm: number, xKm: number, zKm:
     if (nu > maxNu) maxNu = nu;
   }
   const diff = knifeEdgeLossDb(maxNu);
-  const ground = planeEarthExcessDb(d, p.fMHz, Math.max(p.hTx, 0.5), Math.max(p.hRx, 0.5));
+  const ground = planeEarthExcessDb(d, p.fMHz, p.hTx, p.hRx);
   const terrainLoss = Math.max(diff, ground);
   const el = Math.atan2(hTop - p.hTx, d * 1000);
   const azDeg = (Math.atan2(zKm, xKm) * 180) / Math.PI;
@@ -164,7 +164,7 @@ export function terrainLossBetween(
     const nu = fresnelNu(g - los, fresnelRadiusM(t * d, (1 - t) * d, p.fMHz));
     if (nu > maxNu) maxNu = nu;
   }
-  return Math.max(knifeEdgeLossDb(maxNu), planeEarthExcessDb(d, p.fMHz, Math.max(haM, 0.5), Math.max(hbM, 0.5)));
+  return Math.max(knifeEdgeLossDb(maxNu), planeEarthExcessDb(d, p.fMHz, haM, hbM));
 }
 
 export interface DeviceRx {

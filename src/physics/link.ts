@@ -125,7 +125,7 @@ export function computeLink(p: SimParams): LinkResult {
     profile.push({ xKm: x, groundM: ground, obstacleM: obst, losM: los, r1M: r1, obstructionPct: obsPct });
   }
   const diffLoss = knifeEdgeLossDb(maxNu);
-  const groundLoss = planeEarthExcessDb(D, p.fMHz, Math.max(p.hTx, 0.5), Math.max(p.hRx, 0.5));
+  const groundLoss = planeEarthExcessDb(D, p.fMHz, p.hTx, p.hRx);
   // dvoupaprskový model a difrakce popisují stejný jev (zem v FZ) – nesčítáme je dvakrát
   const obstacleLoss = Math.max(0, diffLoss - groundLoss);
 
