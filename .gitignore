@@ -1,0 +1,16 @@
+# závislosti a build
+node_modules/
+dist/
+
+# logy
+*.log
+npm-debug.log*
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# lokální nastavení Claude Code
+.claude/settings.local.json

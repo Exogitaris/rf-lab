@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: #05080c;
+  color: #c9d7e3;
+  font-family: Inter, system-ui, sans-serif;
+  background-image:
+    linear-gradient(rgba(57,255,159,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(57,255,159,0.025) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+input[type='range'] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 18px; background: transparent; cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track { height: 4px; background: #1c2a38; border-radius: 2px; }
+input[type='range']::-moz-range-track { height: 4px; background: #1c2a38; border-radius: 2px; }
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: #39ff9f; box-shadow: 0 0 8px rgba(57,255,159,.7); border: none;
+}
+input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #39ff9f; border: none; }
+input[type='range']:disabled::-webkit-slider-thumb { background: #3b4b5c; box-shadow: none; }
+.panel { background: rgba(11,17,24,.92); border: 1px solid #1c2a38; border-radius: 10px; }
+.panel-title { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #6f8496; }
+.scroll-thin::-webkit-scrollbar { width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #1c2a38; border-radius: 3px; }
+canvas { display: block; }
+
+/* popisky ve 3D scéně */
+.lbl3d {
+  font-family: Inter, system-ui, sans-serif; font-size: 11px; line-height: 1.25; color: #c9d7e3;
+  background: rgba(5,8,12,.82); border: 1px solid #1c2a38; border-radius: 6px; padding: 3px 7px;
+  white-space: nowrap; transform: translateY(-50%);
+}
+.lbl3d span { color: #6f8496; font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+.lbl3d b { font-family: 'JetBrains Mono', monospace; }
+.lbl3d.tx { border-color: #39ff9f; } .lbl3d.tx b { color: #39ff9f; }
+.lbl3d.rx { border-color: #5aa9ff; } .lbl3d.rx b { color: #5aa9ff; }
+.lbl3d.warn { border-color: #ffb547; color: #ffb547; }
+.lbl3d.bad { border-color: #ff4d6a; color: #ff4d6a; }
+.lbl3d.info { border-color: #5aa9ff; color: #5aa9ff; }
+.lbl3d.em { font-size: 10px; }
