@@ -19,6 +19,14 @@ export interface SceneState {
   showCoverage: boolean;
   showPatterns: boolean;
   showFresnel: boolean;
+  selectedId: string | null;
+}
+
+export interface SceneCallbacks {
+  /** klik na zařízení (null = klik do prázdna) */
+  onSelect?: (id: string | null) => void;
+  /** přetažení zařízení – poloha relativně k délce trasy */
+  onMove?: (id: string, u: number, v: number) => void;
 }
 
 const V = 0.25; // jednotek na metr výšky (svislé převýšení)
@@ -79,8 +87,16 @@ export class WorldScene {
   private S = 1; // jednotek na km
   private losA = new THREE.Vector3();
   private losB = new THREE.Vector3();
+  // přetahování zařízení
+  private pickables: THREE.Object3D[] = [];
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+  private dragId: string | null = null;
+  private downAt: { x: number; y: number; id: string | null } | null = null;
+  private pendingMove: { id: string; u: number; v: number } | null = null;
+  private selRing: THREE.Mesh | null = null;
 
-  constructor(private container: HTMLElement) {
+  constructor(private container: HTMLElement, private cb: SceneCallbacks = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x05080c);
@@ -111,6 +127,13 @@ export class WorldScene {
     this.scene.add(this.veg);
     this.scene.add(this.dyn);
 
+    // capture fáze: náš handler běží dřív než OrbitControls, takže stihneme vypnout otáčení kamery
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', this.onDown, { capture: true });
+    el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerup', this.onUp);
+    el.addEventListener('pointercancel', this.onUp);
+
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
     this.resize();
@@ -131,6 +154,73 @@ export class WorldScene {
     this.camera.updateProjectionMatrix();
   }
 
+  // ------------------------------------------------------------ myš: výběr a přetahování
+  private setNdc(e: PointerEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+  }
+
+  private pickDevice(e: PointerEvent): string | null {
+    this.setNdc(e);
+    const hit = this.raycaster.intersectObjects(this.pickables, false)[0];
+    return hit ? (hit.object.userData.devId as string) : null;
+  }
+
+  private onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const id = this.pickDevice(e);
+    this.downAt = { x: e.clientX, y: e.clientY, id };
+    if (id) {
+      this.dragId = id;
+      this.controls.enabled = false;
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+      this.renderer.domElement.style.cursor = 'grabbing';
+      this.cb.onSelect?.(id);
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (!this.dragId) {
+      if (e.buttons === 0) this.renderer.domElement.style.cursor = this.pickDevice(e) ? 'grab' : '';
+      return;
+    }
+    if (!this.terrain || !this.state) return;
+    this.setNdc(e);
+    const hit = this.raycaster.intersectObject(this.terrain, false)[0];
+    if (!hit) return;
+    const D = this.state.p.distKm;
+    const ext = this.state.coverage.ext;
+    let x = hit.point.x / this.S + D / 2;
+    let z = hit.point.z / this.S;
+    x = Math.min(ext.x1, Math.max(ext.x0, x));
+    z = Math.min(ext.z1, Math.max(ext.z0, z));
+    // nepustíme zařízení přímo do stožáru přijímače
+    const dr = Math.hypot(x - D, z), minD = 0.03 * D;
+    if (dr < minD) { const k = minD / Math.max(dr, 1e-6); x = D + (x - D) * k; z = z * k; }
+    this.pendingMove = { id: this.dragId, u: x / D, v: z / D };
+  };
+
+  private onUp = (e: PointerEvent) => {
+    if (this.dragId) {
+      if (this.renderer.domElement.hasPointerCapture(e.pointerId)) this.renderer.domElement.releasePointerCapture(e.pointerId);
+      this.flushMove();
+    } else if (this.downAt && !this.downAt.id && Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) < 4) {
+      this.cb.onSelect?.(null); // klik do prázdna (ne otočení kamery) zruší výběr
+    }
+    this.dragId = null;
+    this.downAt = null;
+    this.controls.enabled = true;
+    this.renderer.domElement.style.cursor = '';
+  };
+
+  private flushMove() {
+    if (!this.pendingMove) return;
+    const m = this.pendingMove;
+    this.pendingMove = null;
+    this.cb.onMove?.(m.id, m.u, m.v);
+  }
+
   /** km/m → světové souřadnice (střed trasy v počátku). */
   private W(xKm: number, hM: number, zKm: number, out = new THREE.Vector3()) {
     const D = this.state!.p.distKm;
@@ -147,6 +237,8 @@ export class WorldScene {
     disposeTree(this.dyn);
     this.dyn.clear();
     this.jamRings = [];
+    this.pickables = [];
+    this.selRing = null;
     this.buildStations();
     this.buildBeam();
     if (st.showFresnel) this.buildFresnel();
@@ -156,7 +248,8 @@ export class WorldScene {
 
   // ------------------------------------------------------------ terén
   private buildTerrain() {
-    const { coverage: c, showCoverage } = this.state!;
+    const { coverage: c, showCoverage, L } = this.state!;
+    const sens = L.sensitivityDbm;
     const n = c.n;
     const pos = new Float32Array(n * n * 3);
     const col = new Float32Array(n * n * 3);
@@ -170,7 +263,7 @@ export class WorldScene {
         const h = c.heights[k];
         this.W(x, h, z, v);
         pos.set([v.x, v.y, v.z], k * 3);
-        if (showCoverage) marginColor(c.margins[k], tmp);
+        if (showCoverage) marginColor(c.rssi[k] - sens, tmp);
         else tmp.setRGB(0.16 + h * 0.006, 0.24 + h * 0.004, 0.12);
         col.set([tmp.r, tmp.g, tmp.b], k * 3);
       }
@@ -405,29 +498,45 @@ export class WorldScene {
     this.dyn.add(l);
   }
 
-  // ------------------------------------------------------------ okolní vysílače
+  // ------------------------------------------------------------ zařízení v okolí
   private buildEmitters() {
-    const { p, emitters } = this.state!;
+    const { p, emitters, selectedId, L } = this.state!;
     const rxTop = this.losB.clone();
     for (const e of emitters) {
       if (e.id === 'tx') continue;
+      const sel = e.id === selectedId;
       const gy = groundM(p, e.xKm, e.zKm);
       const pos = this.W(e.xKm, gy + 4, e.zKm);
       const color = new THREE.Color(e.color);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.4, 8), new THREE.MeshBasicMaterial({ color }));
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(sel ? 0.8 : 0.6, sel ? 3 : 2.4, 8), new THREE.MeshBasicMaterial({ color }));
       cone.position.copy(pos);
       this.dyn.add(cone);
+      // neviditelná větší koule – snazší chycení myší
+      const grab = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), new THREE.MeshBasicMaterial({ visible: false }));
+      grab.position.copy(pos).setY(pos.y - 1);
+      grab.userData.devId = e.id;
+      this.dyn.add(grab);
+      this.pickables.push(grab);
       const base = this.W(e.xKm, gy, e.zKm);
       const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, pos.y - base.y, 6), new THREE.MeshBasicMaterial({ color: 0x6f8496 }));
       stick.position.set(pos.x, (pos.y + base.y) / 2, pos.z);
       this.dyn.add(stick);
+      if (sel) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.copy(base).setY(base.y + 0.25);
+        this.selRing = ring;
+        this.dyn.add(ring);
+      }
       // čára k přijímači – sytost podle přijaté síly
       const strength = Math.min(1, Math.max(0.08, (e.rxDbm + 130) / 60));
       const lg = new THREE.BufferGeometry().setFromPoints([pos, rxTop]);
       const line = new THREE.Line(lg, new THREE.LineDashedMaterial({ color, dashSize: 1.2, gapSize: 0.8, transparent: true, opacity: strength }));
       line.computeLineDistances();
       this.dyn.add(line);
-      const l = label(`${e.name}<br><span>${fmtNum(e.rxDbm, 0)} dBm · anténa ${e.rxGainDbi >= 0 ? '+' : ''}${fmtNum(e.rxGainDbi, 0)} dBi</span>`, 'em');
+      const d = L.devices.find((x) => x.dev.id === e.id);
+      const inCh = d && d.inBandFrac > 0 ? `<br><span>⚠ v tvém kanálu ${fmtNum(d.inBandDbm, 0)} dBm</span>` : '';
+      const l = label(`${sel ? '✥ ' : ''}${e.name}<br><span>u RX ${fmtNum(e.rxDbm, 0)} dBm</span>${inCh}`, sel ? 'em sel' : 'em');
       (l.element as HTMLElement).style.borderColor = e.color;
       l.position.copy(pos).add(new THREE.Vector3(0, 2.6, 0));
       this.dyn.add(l);
@@ -449,6 +558,8 @@ export class WorldScene {
     this.raf = requestAnimationFrame(this.loop);
     const t = this.clock.getElapsedTime();
     this.controls.update();
+    this.flushMove(); // nejvýš jedna změna polohy za snímek
+    if (this.selRing) this.selRing.scale.setScalar(1 + 0.12 * Math.sin(t * 5));
     const st = this.state;
     if (st) {
       // pakety
@@ -494,6 +605,11 @@ export class WorldScene {
   dispose() {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    const el = this.renderer.domElement;
+    el.removeEventListener('pointerdown', this.onDown, { capture: true });
+    el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerup', this.onUp);
+    el.removeEventListener('pointercancel', this.onUp);
     this.controls.dispose();
     disposeTree(this.scene);
     this.renderer.dispose();

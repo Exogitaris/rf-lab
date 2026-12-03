@@ -14,7 +14,8 @@ npm run build    # tsc --noEmit + vite build
 - `src/physics/link.ts` – kompletní link budget, terénní profil, SNR, margin, Duty Cycle
 - `src/physics/sdr.ts` – syntéza I/Q (LoRa chirpy, FSK, OFDM, šum, rušička) → FFT → spektrum + vodopád
 - `src/physics/explain.ts` – pravidla pro panel „Co se právě děje“
-- `src/physics/world.ts` – výšková mapa 3D terénu, mapa pokrytí (síla signálu v každém bodě), okolní vysílače slyšené RX anténou
+- `src/physics/devices.ts` – zařízení v okolí (rušička, cizí LoRa uzel, telemetrie, rušivá elektronika); ve 3D světě je lze přidávat, mazat a přetahovat myší
+- `src/physics/world.ts` – výšková mapa 3D terénu, mapa pokrytí (síla signálu v každém bodě), šíření od zařízení v okolí k přijímači (jejich rušení v kanálu zvedá šum spoje)
 - `src/three/WorldScene.ts` – three.js scéna (terén, les/zástavba, antény a jejich 3D diagramy, Fresnelova zóna, pakety); načítá se líně až při otevření 3D pohledu
 - `src/components/*` – UI (režim Začátečník/Pokročilý, záložky, slovníček pojmů v `Term.tsx`); canvasy běží ve vlastní smyčce `requestAnimationFrame` a čtou stav z refu
 

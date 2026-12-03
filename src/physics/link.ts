@@ -9,10 +9,9 @@ import {
 } from './rfMath';
 import { RX_NF_DB, requiredSnrDb, timeOnAir, type ToaBreakdown } from './lora';
 import { checkRegulations, type RegResult } from './regulations';
+import { devicesAtRx, obstacleHeightAt, type DeviceRx } from './world';
 
 export const LBT_THRESHOLD_DBM = -90;
-/** Směr, ze kterého na přijímač dopadá rušička (° od směru RX→TX). */
-export const JAMMER_AZ_DEG = 70;
 
 export interface ProfilePoint {
   xKm: number;
@@ -53,9 +52,13 @@ export interface LinkResult {
   rssiDbm: number;
   thermalDbm: number;
   ambientDbm: number;
-  jammerInBandDbm: number | null;
-  /** zisk RX antény směrem k rušičce (dBi) */
-  jammerRxGainDbi: number;
+  /** součet rušení ze všech zařízení v okolí, které padne do našeho kanálu (null = žádné) */
+  interfInBandDbm: number | null;
+  /** co z jednotlivých zařízení dorazí do přijímače */
+  devices: DeviceRx[];
+  /** celkový výkon rušiček na vstupu přijímače (pro simulované SDR), null = žádná */
+  jammerRxDbm: number | null;
+  jammerBwHz: number;
   noiseDbm: number;
   snrDb: number;
   reqSnrDb: number;
@@ -80,22 +83,6 @@ export function ambientNoiseDbm(p: SimParams, bwHz: number): number {
   return ref + 10 * Math.log10(bwHz / 125_000);
 }
 
-export function obstacleHeightAt(p: SimParams, xKm: number): number {
-  if (!p.obstacleOn) return 0;
-  const D = p.distKm;
-  const c = p.obstaclePos * D;
-  if (p.obstacleType === 'hill') {
-    const half = Math.max(0.12 * D, 0.03);
-    const u = (xKm - c) / half;
-    if (Math.abs(u) >= 1) return 0;
-    return p.obstacleH * 0.5 * (1 + Math.cos(Math.PI * u));
-  }
-  // blok vzrostlého lesa – plochý vrch s mírným náběhem
-  const half = Math.max(0.1 * D, 0.03);
-  const u = Math.abs(xKm - c) / half;
-  if (u >= 1) return 0;
-  return u < 0.85 ? p.obstacleH : p.obstacleH * (1 - (u - 0.85) / 0.15);
-}
 
 export function computeLink(p: SimParams): LinkResult {
   const bwHz = p.bwKHz * 1000;
@@ -146,15 +133,12 @@ export function computeLink(p: SimParams): LinkResult {
 
   const thermal = thermalNoiseDbm(bwHz, RX_NF_DB);
   const ambient = ambientNoiseDbm(p, bwHz);
-  let jamInBand: number | null = null;
-  let jamGain = 0;
-  if (p.jammerOn) {
-    const jbw = p.jammerBwKHz * 1000;
-    const frac = jbw <= bwHz ? 1 : bwHz / jbw;
-    // rušička je z pohledu RX v azimutu JAMMER_AZ_DEG (z boku) – směrová anténa ji potlačí
-    jamGain = effectiveGainDbi(rxA, 0, JAMMER_AZ_DEG - p.rxAimDeg);
-    jamInBand = p.jammerDbm + jamGain + 10 * Math.log10(frac);
-  }
+  const devices = devicesAtRx(p);
+  const inBand = devices.filter((d) => d.inBandFrac > 0).map((d) => d.inBandDbm);
+  const jamInBand: number | null = inBand.length ? sumDbm(...inBand) : null;
+  const jams = devices.filter((d) => d.dev.kind === 'jammer');
+  const jammerRxDbm = jams.length ? sumDbm(...jams.map((d) => d.rxDbm)) : null;
+  const jammerBwHz = jams.length ? Math.max(...jams.map((d) => d.dev.bwBw)) * bwHz : 0;
   const noise = jamInBand === null ? sumDbm(thermal, ambient) : sumDbm(thermal, ambient, jamInBand);
   const snr = rssi - noise;
   const req = requiredSnrDb(p.mod, p.sf);
@@ -196,8 +180,10 @@ export function computeLink(p: SimParams): LinkResult {
     rssiDbm: rssi,
     thermalDbm: thermal,
     ambientDbm: ambient,
-    jammerInBandDbm: jamInBand,
-    jammerRxGainDbi: jamGain,
+    interfInBandDbm: jamInBand,
+    devices,
+    jammerRxDbm,
+    jammerBwHz,
     noiseDbm: noise,
     snrDb: snr,
     reqSnrDb: req,

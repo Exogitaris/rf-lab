@@ -6,6 +6,7 @@ import { ANTENNAS, ENVIRONMENTS, dbmToMw, fmtLength, fmtNum, fmtPowerMw, type An
 import { LORA_SNR_LIMIT, SFS, sensitivityDbm, type Modulation, type SF } from '../physics/lora';
 import { Readout, Section, Seg, Select, Slider, Toggle } from './ui';
 import { Term } from './Term';
+import { JAMMER_DEFAULT_POS, hasJammer, makeDevice, patchDevice } from '../physics/devices';
 
 interface Props {
   p: SimParams;
@@ -50,6 +51,8 @@ function Help({ children }: { children: ReactNode }) {
 
 export function ControlPanel({ p, L, set, expert }: Props) {
   const isLora = p.mod === 'lora';
+  const jam = p.devices.find((d) => d.kind === 'jammer');
+  const jamRx = jam ? L.devices.find((d) => d.dev.id === jam.id) : undefined;
   return (
     <div className="space-y-2" key={expert ? 'x' : 'b'}>
       {/* 1 – kde */}
@@ -157,7 +160,7 @@ export function ControlPanel({ p, L, set, expert }: Props) {
       </Section>
 
       {/* 4 – rušení */}
-      <Section title="4 · Šum a rušení" defaultOpen={expert} badge={p.jammerOn ? <span className="text-[10px] font-mono text-lab-jam">RUŠIČKA</span> : undefined}>
+      <Section title="4 · Šum a rušení" defaultOpen={expert} badge={hasJammer(p.devices) ? <span className="text-[10px] font-mono text-lab-jam">RUŠIČKA</span> : undefined}>
         {!expert && <Help>Rádiový „hluk“ v okolí, přes který musí signál „překřičet“.</Help>}
         <Seg label="Okolní šum" value={p.noiseMode} onChange={(v) => set({ noiseMode: v })} options={[
           { value: 'forest', label: 'Klidná příroda' }, { value: 'city', label: 'Město' }, ...(expert ? [{ value: 'custom' as const, label: 'Vlastní' }] : []),
@@ -165,13 +168,17 @@ export function ControlPanel({ p, L, set, expert }: Props) {
         {p.noiseMode === 'custom' && (
           <Slider label="Vlastní hladina šumu (na 125 kHz)" value={p.noiseCustomDbm} min={-130} max={-80} onChange={(v) => set({ noiseCustomDbm: v })} display={`${p.noiseCustomDbm} dBm`} />
         )}
-        <Toggle label="Rušička (přichází z boku)" checked={p.jammerOn} onChange={(v) => set({ jammerOn: v })} color="jam" />
-        {p.jammerOn && (
+        <Toggle label="Rušička v okolí" checked={jam !== undefined} color="jam"
+          onChange={(v) => set({ devices: v ? [...p.devices, makeDevice('jammer', JAMMER_DEFAULT_POS)] : p.devices.filter((d) => d.kind !== 'jammer') })} />
+        {jam && (
           <>
-            <Slider label="Síla rušení u přijímače" value={p.jammerDbm} min={-130} max={-50} onChange={(v) => set({ jammerDbm: v })} display={`${p.jammerDbm} dBm`} />
+            <Slider label="Výkon rušičky (EIRP)" value={jam.eirpDbm} min={-30} max={30} onChange={(v) => set({ devices: patchDevice(p.devices, jam.id, { eirpDbm: v }) })}
+              display={`${jam.eirpDbm} dBm`} />
+            {jamRx && <Help>U přijímače z ní zbývá {fmtNum(jamRx.rxDbm, 0)} dBm (vzdálenost {fmtNum(jamRx.distKm * 1000, 0)} m). Polohu změníš přetažením ve 🌍 3D světě.</Help>}
             {expert && (
-              <Slider label="Šířka rušeného pásma" value={p.jammerBwKHz} min={5} max={40000} step={5} log onChange={(v) => set({ jammerBwKHz: v })}
-                display={p.jammerBwKHz >= 1000 ? `${fmtNum(p.jammerBwKHz / 1000, 1)} MHz` : `${p.jammerBwKHz} kHz`} />
+              <Slider label="Šířka rušeného pásma" value={Math.round(jam.bwBw * p.bwKHz)} min={5} max={40000} step={5} log
+                onChange={(v) => set({ devices: patchDevice(p.devices, jam.id, { bwBw: v / p.bwKHz }) })}
+                display={jam.bwBw * p.bwKHz >= 1000 ? `${fmtNum((jam.bwBw * p.bwKHz) / 1000, 1)} MHz` : `${fmtNum(jam.bwBw * p.bwKHz, 0)} kHz`} />
             )}
           </>
         )}

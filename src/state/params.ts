@@ -1,5 +1,6 @@
 import type { AntennaId, EnvId } from '../physics/rfMath';
 import type { Modulation, SF } from '../physics/lora';
+import { DEFAULT_DEVICES, type Device } from '../physics/devices';
 
 export type NoiseMode = 'forest' | 'city' | 'custom';
 export type ObstacleType = 'hill' | 'trees';
@@ -30,9 +31,8 @@ export interface SimParams {
   // D. rušení
   noiseMode: NoiseMode;
   noiseCustomDbm: number;
-  jammerOn: boolean;
-  jammerDbm: number;
-  jammerBwKHz: number;
+  /** zařízení v okolí (rušičky, cizí vysílače…) – lze přidávat, mazat a přesouvat ve 3D světě */
+  devices: Device[];
   lbt: boolean;
   // E. provoz
   payloadB: number;
@@ -93,9 +93,7 @@ export const DEFAULT_PARAMS: SimParams = {
   obstacleH: 25,
   noiseMode: 'forest',
   noiseCustomDbm: -112,
-  jammerOn: false,
-  jammerDbm: -100,
-  jammerBwKHz: 200,
+  devices: DEFAULT_DEVICES,
   lbt: false,
   payloadB: 20,
   intervalS: 60,

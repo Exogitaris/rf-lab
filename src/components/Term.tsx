@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 /** Slovníček pojmů pro úplné začátečníky. */
 export const GLOSSARY = {
   dbm: { t: 'dBm', d: 'Jednotka výkonu v logaritmické stupnici. 0 dBm = 1 mW, každých +10 dB = 10× víc. Přijímané signály bývají kolem −80 až −140 dBm (miliardtiny miliwattu).' },
@@ -28,16 +28,62 @@ export const GLOSSARY = {
 
 export type TermKey = keyof typeof GLOSSARY;
 
+const TIP_W = 264;
+
+/**
+ * Pojem s nápovědou. Bublina se kreslí přes portál s `position: fixed`, takže nemění výšku stránky
+ * (dřív u spodního okraje prodloužila stránku → posun → ztráta hoveru → „poskakování“).
+ * Když se pod pojem nevejde, otevře se nad ním.
+ */
 export function Term({ k, children }: { k: TermKey; children?: ReactNode }) {
   const g = GLOSSARY[k];
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const tip = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !anchor.current || !tip.current) return;
+    const place = () => {
+      if (!anchor.current || !tip.current) return;
+      const a = anchor.current.getBoundingClientRect();
+      const h = tip.current.offsetHeight;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const left = Math.max(8, Math.min(a.left, vw - TIP_W - 8));
+      const below = a.bottom + 6;
+      const top = below + h > vh - 8 && a.top - 6 - h > 8 ? a.top - 6 - h : Math.min(below, Math.max(8, vh - h - 8));
+      setPos({ left, top });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+  }, [open]);
+
   return (
-    <span className="relative group inline-flex items-center gap-0.5 cursor-help">
+    <span
+      ref={anchor}
+      className="inline-flex items-center gap-0.5 cursor-help"
+      tabIndex={0}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => { setOpen(false); setPos(null); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => { setOpen(false); setPos(null); }}
+    >
       <span className="border-b border-dotted border-lab-dim/70">{children ?? g.t}</span>
       <span className="text-[9px] text-lab-noise/80 leading-none">?</span>
-      <span className="pointer-events-none absolute left-0 top-full z-50 mt-1 w-64 rounded-md border border-lab-line bg-[#0d1620] p-2 text-[11px] font-normal normal-case tracking-normal text-lab-text shadow-xl hidden group-hover:block">
-        <span className="block font-semibold text-lab-sig mb-0.5">{g.t}</span>
-        {g.d}
-      </span>
+      {open && createPortal(
+        <div
+          ref={tip}
+          role="tooltip"
+          style={{ position: 'fixed', left: pos?.left ?? -9999, top: pos?.top ?? -9999, width: TIP_W, visibility: pos ? 'visible' : 'hidden' }}
+          className="pointer-events-none z-[100] rounded-md border border-lab-line bg-[#0d1620] p-2 text-[11px] font-normal normal-case tracking-normal text-lab-text shadow-xl"
+        >
+          <span className="block font-semibold text-lab-sig mb-0.5">{g.t}</span>
+          {g.d}
+        </div>,
+        document.body,
+      )}
     </span>
   );
 }

@@ -2,7 +2,7 @@ import { useRef, type MutableRefObject } from 'react';
 import type { SimParams } from '../state/params';
 import type { LinkResult } from '../physics/link';
 import { SdrEngine, type SdrConfig } from '../physics/sdr';
-import { fmtNum } from '../physics/rfMath';
+import { fmtNum, sumDbm } from '../physics/rfMath';
 import { useCanvasLoop } from './useCanvasLoop';
 import { Card } from './ui';
 
@@ -34,10 +34,11 @@ function cfgFrom(p: SimParams, L: LinkResult): SdrConfig {
     sf: p.sf,
     bwHz: p.bwKHz * 1000,
     rssiDbm: L.rssiDbm,
-    noiseDbm: L.jammerInBandDbm === null ? L.noiseDbm : 10 * Math.log10(Math.pow(10, L.thermalDbm / 10) + Math.pow(10, L.ambientDbm / 10)),
-    jammerOn: p.jammerOn,
-    jammerDbm: p.jammerDbm,
-    jammerBwHz: p.jammerBwKHz * 1000,
+    // rušičky kreslí SDR samo; ostatní zařízení v kanálu přičteme k šumovému pozadí
+    noiseDbm: sumDbm(L.thermalDbm, L.ambientDbm, ...L.devices.filter((d) => d.dev.kind !== 'jammer' && d.inBandFrac > 0).map((d) => d.inBandDbm)),
+    jammerOn: L.jammerRxDbm !== null,
+    jammerDbm: L.jammerRxDbm ?? -200,
+    jammerBwHz: L.jammerBwHz,
     txBlocked: L.lbtBusy,
   };
 }
@@ -74,7 +75,7 @@ export function SpectrumPanel({ live, p, L }: { live: MutableRefObject<Live> } &
     const pw = w - left - right;
     const noise = L.noiseDbm;
     const sens = L.sensitivityDbm;
-    const jam = p.jammerOn ? p.jammerDbm : -200;
+    const jam = L.jammerRxDbm ?? -200;
     const yMin = Math.floor((Math.min(sens, noise) - 15) / 10) * 10;
     const yMax = Math.ceil((Math.max(noise + 35, L.rssiDbm + 12, jam + 10)) / 10) * 10;
     const Y = (db: number) => specTop + specH - ((db - yMin) / (yMax - yMin)) * specH;
@@ -107,8 +108,8 @@ export function SpectrumPanel({ live, p, L }: { live: MutableRefObject<Live> } &
     const bw = p.bwKHz * 1000;
     ctx.fillStyle = 'rgba(57,255,159,0.05)';
     ctx.fillRect(Xf(-bw / 2), specTop, Xf(bw / 2) - Xf(-bw / 2), specH);
-    if (p.jammerOn) {
-      const jb = Math.min(p.jammerBwKHz * 1000, fs);
+    if (L.jammerRxDbm !== null) {
+      const jb = Math.min(L.jammerBwHz, fs);
       ctx.fillStyle = 'rgba(255,90,209,0.08)';
       ctx.fillRect(Xf(-jb / 2), specTop, Xf(jb / 2) - Xf(-jb / 2), specH);
     }
@@ -184,7 +185,7 @@ export function SpectrumPanel({ live, p, L }: { live: MutableRefObject<Live> } &
     <Card title="③ SDR spektrální analyzátor & vodopád (I/Q → okno → FFT 1024 → fftshift → dB)" right={
       <div className="text-[11px] font-mono flex gap-3">
         <span className="text-lab-noise">SNR {fmtNum(L.snrDb, 1)} dB</span>
-        {p.jammerOn && <span className="text-lab-jam">JAMMER {p.jammerDbm} dBm</span>}
+        {L.jammerRxDbm !== null && <span className="text-lab-jam">RUŠIČKA {fmtNum(L.jammerRxDbm, 0)} dBm</span>}
       </div>
     }>
       <canvas ref={ref} className="w-full h-[440px] rounded" />

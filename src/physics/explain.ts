@@ -3,7 +3,7 @@
  */
 import type { SimParams } from '../state/params';
 import type { LinkResult } from './link';
-import { ANTENNAS, ENVIRONMENTS, elevationPatternDb, environmentLossDb, fmtLength, fmtNum, fmtPowerMw, fsplDb } from './rfMath';
+import { ANTENNAS, ENVIRONMENTS, elevationPatternDb, environmentLossDb, fmtLength, fmtNum, fmtPowerMw, fsplDb, sumDbm } from './rfMath';
 import { LORA_SNR_LIMIT, FSK_SNR_REQ } from './lora';
 
 export type Level = 'ok' | 'info' | 'warn' | 'bad';
@@ -17,7 +17,7 @@ export function explain(p: SimParams, L: LinkResult, rangeKm: number): Note[] {
   // --- celkový stav
   if (L.lbtBusy) {
     out.push({ level: 'warn', title: 'LBT drží vysílač zpátky',
-      text: `Energie v kanálu (${f1(L.jammerInBandDbm ?? L.ambientDbm)} dBm) je nad prahem LBT −90 dBm. Slušné zařízení nevysílá a čeká – nic neplýtvá, ale ani nic nedoručí, dokud rušení neustane.` });
+      text: `Energie v kanálu (${f1(L.interfInBandDbm !== null ? sumDbm(L.ambientDbm, L.interfInBandDbm) : L.ambientDbm)} dBm) je nad prahem LBT −90 dBm. Slušné zařízení nevysílá a čeká – nic neplýtvá, ale ani nic nedoručí, dokud rušení neustane.` });
   } else if (L.belowNoiseDecoded) {
     out.push({ level: 'ok', title: 'DEKÓDOVÁNO POD ŠUMEM',
       text: `Přijatý signál ${f1(L.rssiDbm)} dBm je ${f1(-L.snrDb)} dB POD hladinou šumu, přesto ho LoRa SF${p.sf} dekóduje (limit ${f1(L.reqSnrDb)} dB SNR). Korelace chirpu „sesbírá“ energii celého symbolu – zisk zpracování ${f1(-L.reqSnrDb + 10)} dB oproti FSK, které by tu potřebovalo SNR ≥ +${FSK_SNR_REQ} dB a selhalo by.` });
@@ -88,11 +88,12 @@ export function explain(p: SimParams, L: LinkResult, rangeKm: number): Note[] {
   }
 
   // --- rušení
-  if (p.jammerOn && L.jammerInBandDbm !== null) {
-    const rise = L.noiseDbm - Math.max(L.thermalDbm, L.ambientDbm);
-    if (!p.lbt && rise > 3) {
-      out.push({ level: 'bad', title: 'Rušička zvedá šum',
-        text: `Šum v kanálu vzrostl o ${f1(rise)} dB na ${f1(L.noiseDbm)} dBm. Zařízení bez LBT vysílá dál, ale jeho pakety zanikají v rušení – plýtvá energií i Duty Cycle.` });
+  if (L.interfInBandDbm !== null) {
+    const rise = L.noiseDbm - sumDbm(L.thermalDbm, L.ambientDbm);
+    const worst = [...L.devices].filter((d) => d.inBandFrac > 0).sort((a, b) => b.inBandDbm - a.inBandDbm)[0];
+    if (!p.lbt && rise > 3 && worst) {
+      out.push({ level: 'bad', title: `${worst.name} zvedá šum`,
+        text: `Šum v kanálu vzrostl o ${f1(rise)} dB na ${f1(L.noiseDbm)} dBm. Zařízení bez LBT vysílá dál, ale jeho pakety zanikají v rušení – plýtvá energií i Duty Cycle. Ve 3D světě můžeš zdroj odtáhnout dál, schovat za kopec nebo na něj otočit „záda“ směrové antény.` });
     }
   }
 
